@@ -1,17 +1,46 @@
 #include "vfs.hpp"
-#include <algorithm>
 #include <iostream>
 
 VirtualFS::VirtualFS() : next_id_(1), current_path_("/") {
     Node* root = new Node(next_id_++, "/", NodeType::DIR_NODE, 0, -1, "");
     nodes_.push_back(root);
+    path_index_.insert("/", root);
+    getOrCreateFolderBST(root->id);
 }
 
 VirtualFS::~VirtualFS() {
+    for (FolderEntry& entry : folder_bsts_) {
+        delete entry.bst;
+        entry.bst = nullptr;
+    }
+    folder_bsts_.clear();
+
+    path_index_.clear();
+
     for (Node* n : nodes_) {
         delete n;
     }
     nodes_.clear();
+}
+
+FolderBST* VirtualFS::getOrCreateFolderBST(int folder_id) {
+    for (FolderEntry& entry : folder_bsts_) {
+        if (entry.folder_id == folder_id) {
+            return entry.bst;
+        }
+    }
+    FolderBST* created = new FolderBST();
+    folder_bsts_.push_back({folder_id, created});
+    return created;
+}
+
+FolderBST* VirtualFS::findFolderBST(int folder_id) const {
+    for (const FolderEntry& entry : folder_bsts_) {
+        if (entry.folder_id == folder_id) {
+            return entry.bst;
+        }
+    }
+    return nullptr;
 }
 
 bool VirtualFS::isValidName(const std::string& name) const {
@@ -47,21 +76,18 @@ std::string VirtualFS::buildNodeFullPath(const Node* node) const {
 }
 
 Node* VirtualFS::findNodeByPath(const std::string& normalized_path) const {
-    for (Node* n : nodes_) {
-        if (!n->is_deleted && buildNodeFullPath(n) == normalized_path) {
-            return n;
-        }
+    Node* found = path_index_.find(normalized_path);
+    if (found && !found->is_deleted) {
+        return found;
     }
     return nullptr;
 }
 
 bool VirtualFS::hasDuplicateName(int parent_id, const std::string& name) const {
-    for (const Node* n : nodes_) {
-        if (!n->is_deleted && n->parent_id == parent_id && n->name == name) {
-            return true;
-        }
-    }
-    return false;
+    FolderBST* bst = findFolderBST(parent_id);
+    if (!bst) return false;
+    Node* existing = bst->find(name);
+    return existing != nullptr && !existing->is_deleted;
 }
 
 void VirtualFS::cmdMkdir(const std::string& name) {
@@ -76,13 +102,20 @@ void VirtualFS::cmdMkdir(const std::string& name) {
         return;
     }
 
-if (hasDuplicateName(cwd_node->id, name)) {
-    std::cout << "Error: '" << name << "' sudah ada\n";
-    return;
-}
+    if (hasDuplicateName(cwd_node->id, name)) {
+        std::cout << "Error: '" << name << "' sudah ada\n";
+        return;
+    }
 
     Node* dir = new Node(next_id_++, name, NodeType::DIR_NODE, 0, cwd_node->id, "");
     nodes_.push_back(dir);
+
+    std::string full_path = buildNodeFullPath(dir);
+    path_index_.insert(full_path, dir);
+
+    FolderBST* parent_bst = getOrCreateFolderBST(cwd_node->id);
+    parent_bst->insert(name, dir);
+    getOrCreateFolderBST(dir->id);
 }
 
 void VirtualFS::cmdTouch(const std::string& name, long long size) {
@@ -97,17 +130,23 @@ void VirtualFS::cmdTouch(const std::string& name, long long size) {
 
     Node* cwd_node = findNodeByPath(current_path_);
     if (!cwd_node || cwd_node->type != NodeType::DIR_NODE) {
-        std::cout << "Error: folder aktif tidak ditemukan\n";
+        std::cout << "Error: folder  tidak ditemukan\n";
         return;
     }
 
     if (hasDuplicateName(cwd_node->id, name)) {
-        std::cout << "Error: '" << name << "' sudah ada di folder ini\n";
+        std::cout << "Error: '" << name << "' sudah ada\n";
         return;
     }
 
     Node* file = new Node(next_id_++, name, NodeType::FILE_NODE, size, cwd_node->id, "");
     nodes_.push_back(file);
+
+    std::string full_path = buildNodeFullPath(file);
+    path_index_.insert(full_path, file);
+
+    FolderBST* parent_bst = getOrCreateFolderBST(cwd_node->id);
+    parent_bst->insert(name, file);
 }
 
 void VirtualFS::cmdCd(const std::string& raw_path) {
@@ -116,7 +155,7 @@ void VirtualFS::cmdCd(const std::string& raw_path) {
 
     Node* node = findNodeByPath(norm);
     if (!node) {
-        std::cout << "Error: path '" << norm << "' tidak ditemukan\n";
+        std::cout << "Error: path '" << norm << "' tidak ada\n";
         return;
     }
     if (node->type != NodeType::DIR_NODE) {
@@ -132,7 +171,7 @@ void VirtualFS::cmdLs(const std::string& raw_path) {
     Node* node = findNodeByPath(norm);
 
     if (!node) {
-        std::cout << "Error: path '" << norm << "' tidak ditemukan\n";
+        std::cout << "Error: path '" << norm << "' tidak ada\n";
         return;
     }
     if (node->type != NodeType::DIR_NODE) {
@@ -140,18 +179,14 @@ void VirtualFS::cmdLs(const std::string& raw_path) {
         return;
     }
 
-    std::vector<std::string> entries;
-    for (const Node* n : nodes_) {
-        if (!n->is_deleted && n->parent_id == node->id) {
-            std::string label = n->name;
-            if (n->type == NodeType::DIR_NODE) label += "/";
-            entries.push_back(label);
-        }
-    }
+    FolderBST* bst = findFolderBST(node->id);
+    if (!bst) return;
 
-    std::sort(entries.begin(), entries.end());
-    for (const std::string& item : entries) {
-        std::cout << item << "\n";
+    std::vector<Node*> sorted_children = bst->collectInOrder();
+    for (const Node* n : sorted_children) {
+        std::string label = n->name;
+        if (n->type == NodeType::DIR_NODE) label += "/";
+        std::cout << label << "\n";
     }
 }
 
