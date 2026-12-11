@@ -59,10 +59,30 @@ int main() {
             } else {
                 vfs.cmdStat(args[1]);
             }
+            } else if (cmd == "stat") {
+            if (args.size() < 2) {
+                std::cout << "Usage: stat <path>\n";
+            } else {
+                vfs.cmdStat(args[1]);
+            }
+        } else if (cmd == "rm") {
+            bool recursive = false;
+            std::string target_path;
+
+            for (std::size_t i = 1; i < args.size(); ++i) {
+                if (args[i] == "-r" || args[i] == "--recursive") {
+                    recursive = true;
+                } else if (target_path.empty()) {
+                    target_path = args[i];
+                }
+            }
+
+            vfs.cmdRm(target_path, recursive);
         } else {
             std::cout << "Unknown command: " << cmd << "\n";
         }
     }
+    
 
     return 0;
 }
