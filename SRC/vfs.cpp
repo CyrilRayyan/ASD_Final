@@ -55,6 +55,95 @@ bool VirtualFS::isValidName(const std::string& name) const {
     }
     return name.find('/') == std::string::npos;
 }
+   bool VirtualFS::isAncestorOrSame(int ancestor_id, int descendant_id) const {
+    if (ancestor_id == descendant_id) return true;
+
+    int curr_id = descendant_id;
+    while (curr_id != -1) {
+        if (curr_id == ancestor_id) return true;
+
+        Node* curr_node = nullptr;
+        for (Node* n : nodes_) {
+            if (!n->is_deleted && n->id == curr_id) {
+                curr_node = n;
+                break;
+            }
+        }
+        if (!curr_node) break;
+        curr_id = curr_node->parent_id;
+    }
+    return false;
+}
+
+bool VirtualFS::removeNodeRecursive(Node* target) {
+    if (!target || target->is_deleted || target->parent_id == -1) {
+        return false;
+    }
+
+    if (target->type == NodeType::DIR_NODE) {
+        FolderBST* dir_bst = findFolderBST(target->id);
+        if (dir_bst) {
+            std::vector<Node*> children = dir_bst->collectInOrder();
+            for (Node* child : children) {
+                removeNodeRecursive(child);
+            }
+            dir_bst->clear();
+        }
+    }
+
+    std::string full_path = buildNodeFullPath(target);
+    path_index_.erase(full_path);
+
+    FolderBST* parent_bst = findFolderBST(target->parent_id);
+    if (parent_bst) {
+        parent_bst->remove(target->name);
+    }
+
+    if (target->type == NodeType::FILE_NODE) {
+        size_index_.eraseLazy(target);
+    }
+
+    hierarchy_graph_.removeVertex(target->id);
+    target->is_deleted = true;
+    return true;
+}
+
+void VirtualFS::cmdRm(const std::string& raw_path, bool recursive) {
+    if (raw_path.empty()) {
+        std::cout << "Error: path target wajib diisi\n";
+        return;
+    }
+
+    std::string norm = resolveAndNormalizePath(current_path_, raw_path);
+    if (norm == "/") {
+        std::cout << "Error: tidak bisa menghapus root '/'\n";
+        return;
+    }
+
+    Node* target = findNodeByPath(norm);
+    if (!target) {
+        std::cout << "Error: path '" << norm << "' tidak ditemukan\n";
+        return;
+    }
+
+    Node* cwd_node = findNodeByPath(current_path_);
+    if (cwd_node && isAncestorOrSame(target->id, cwd_node->id)) {
+        std::cout << "Error: tidak bisa menghapus direktori aktif atau leluhurnya\n";
+        return;
+    }
+
+    if (target->type == NodeType::DIR_NODE && !recursive) {
+        FolderBST* dir_bst = findFolderBST(target->id);
+        if (dir_bst && !dir_bst->collectInOrder().empty()) {
+            std::cout << "Error: '" << norm << "' tidak kosong (gunakan -r untuk hapus rekursif)\n";
+            return;
+        }
+    }
+
+    if (!removeNodeRecursive(target)) {
+        std::cout << "Error: gagal menghapus '" << norm << "'\n";
+    }
+}
 
 std::string VirtualFS::buildNodeFullPath(const Node* node) const {
     if (!node) return "";

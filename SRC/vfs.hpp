@@ -24,6 +24,7 @@ public:
     void cmdCd(const std::string& raw_path);
     void cmdLs(const std::string& raw_path = "");
     void cmdStat(const std::string& raw_path);
+    void cmdRm(const std::string& raw_path, bool recursive = false);
 
 private:
     struct FolderEntry {
@@ -47,6 +48,8 @@ private:
     std::string buildNodeFullPath(const Node* node) const;
     bool hasDuplicateName(int parent_id, const std::string& name) const;
     bool isValidName(const std::string& name) const;
+    bool removeNodeRecursive(Node* target);
+    bool isAncestorOrSame(int ancestor_id, int descendant_id)const;
 };
 
 #endif
