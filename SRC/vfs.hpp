@@ -25,6 +25,7 @@ public:
     void cmdLs(const std::string& raw_path = "");
     void cmdStat(const std::string& raw_path);
     void cmdRm(const std::string& raw_path, bool recursive = false);
+    void cmdLn(const std::string& target, const std::string& link_path);
 
 private:
     struct FolderEntry {

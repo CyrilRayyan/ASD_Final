@@ -305,9 +305,83 @@ void VirtualFS::cmdStat(const std::string& raw_path) {
     if (node->type == NodeType::DIR_NODE) type_str = "DIR";
     else if (node->type == NodeType::SYMLINK_NODE) type_str = "SYMLINK";
 
-    std::cout << "ID: " << node->id << "\n"
+std::cout << "ID: " << node->id << "\n"
               << "Name: " << node->name << "\n"
               << "Path: " << norm << "\n"
               << "Type: " << type_str << "\n"
               << "Size: " << node->size << "\n";
+
+    if (node->type == NodeType::SYMLINK_NODE) {
+        std::string parent_dir;
+        std::string dummy_name;
+        splitParentAndName(norm, parent_dir, dummy_name);
+
+        std::string norm_target = resolveAndNormalizePath(parent_dir, node->target_path);
+        Node* target_node = findNodeByPath(norm_target);
+        bool is_broken = (target_node == nullptr || target_node->is_deleted);
+        node->is_broken = is_broken;
+
+        std::cout << "Target: " << node->target_path << "\n"
+                  << "Broken: " << (is_broken ? "yes" : "no") << "\n";
+    }
+}
+
+void VirtualFS::cmdLn(const std::string& target, const std::string& link_path) {
+    if (target.empty() || link_path.empty()) {
+        std::cout << "Usage: ln [-s] <target> <link_path>\n";
+        return;
+    }
+
+    std::string norm_link = resolveAndNormalizePath(current_path_, link_path);
+    if (norm_link == "/") {
+        std::cout << "Error: tidak bisa membuat symlink di root '/'\n";
+        return;
+    }
+
+    std::string parent_path;
+    std::string link_name;
+    splitParentAndName(norm_link, parent_path, link_name);
+
+    if (!isValidName(link_name)) {
+        std::cout << "Error: nama symlink tidak valid\n";
+        return;
+    }
+
+    Node* parent_node = findNodeByPath(parent_path);
+    if (!parent_node || parent_node->is_deleted) {
+        std::cout << "Error: folder induk '" << parent_path << "' tidak ditemukan\n";
+        return;
+    }
+    if (parent_node->type != NodeType::DIR_NODE) {
+        std::cout << "Error: '" << parent_path << "' bukan folder\n";
+        return;
+    }
+    if (hasDuplicateName(parent_node->id, link_name)) {
+        std::cout << "Error: '" << link_name << "' sudah ada\n";
+        return;
+    }
+
+    std::string norm_target = resolveAndNormalizePath(current_path_, target);
+    Node* target_node = findNodeByPath(norm_target);
+    bool broken = (target_node == nullptr);
+
+    Node* link_node = new Node(next_id_++, link_name, NodeType::SYMLINK_NODE,
+                               0, parent_node->id, target);
+    link_node->is_broken = broken;
+
+    nodes_.push_back(link_node);
+    path_index_.insert(norm_link, link_node);
+
+    FolderBST* parent_bst = getOrCreateFolderBST(parent_node->id);
+    if (parent_bst) {
+        parent_bst->insert(link_name, link_node);
+    }
+
+    hierarchy_graph_.addVertex(link_node->id);
+    hierarchy_graph_.addEdge(parent_node->id, link_node->id,
+                             EdgeKind::CONTAINS, norm_link);
+    if (!broken && target_node) {
+        hierarchy_graph_.addEdge(link_node->id, target_node->id,
+                                 EdgeKind::SYMLINK, target);
+    }
 }

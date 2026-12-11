@@ -65,7 +65,7 @@ int main() {
             } else {
                 vfs.cmdStat(args[1]);
             }
-        } else if (cmd == "rm") {
+} else if (cmd == "rm") {
             bool recursive = false;
             std::string target_path;
 
@@ -78,11 +78,28 @@ int main() {
             }
 
             vfs.cmdRm(target_path, recursive);
+        } else if (cmd == "ln") {
+            std::string target;
+            std::string link_path;
+
+            for (std::size_t i = 1; i < args.size(); ++i) {
+                if (args[i] == "-s") {
+                    continue;
+                } else if (target.empty()) {
+                    target = args[i];
+                } else if (link_path.empty()) {
+                    link_path = args[i];
+                }
+            }
+
+            if (target.empty() || link_path.empty()) {
+                std::cout << "Usage: ln [-s] <target> <link_path>\n";
+            } else {
+                vfs.cmdLn(target, link_path);
+            }
         } else {
             std::cout << "Unknown command: " << cmd << "\n";
         }
     }
-    
-
     return 0;
 }
