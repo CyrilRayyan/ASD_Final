@@ -1,11 +1,15 @@
 #include "vfs.hpp"
 #include <iostream>
 
-VirtualFS::VirtualFS() : next_id_(1), current_path_("/") {
+VirtualFS::VirtualFS()
+    : next_id_(1),
+      current_path_("/"),
+      size_index_(4) {
     Node* root = new Node(next_id_++, "/", NodeType::DIR_NODE, 0, -1, "");
     nodes_.push_back(root);
     path_index_.insert("/", root);
     getOrCreateFolderBST(root->id);
+    hierarchy_graph_.addVertex(root->id);
 }
 
 VirtualFS::~VirtualFS() {
@@ -15,6 +19,8 @@ VirtualFS::~VirtualFS() {
     }
     folder_bsts_.clear();
 
+    size_index_.clear();
+    hierarchy_graph_.clear();
     path_index_.clear();
 
     for (Node* n : nodes_) {
@@ -30,7 +36,7 @@ FolderBST* VirtualFS::getOrCreateFolderBST(int folder_id) {
         }
     }
     FolderBST* created = new FolderBST();
-    folder_bsts_.push_back({folder_id, created});
+    folder_bsts_.push_back(FolderEntry(folder_id, created));
     return created;
 }
 
@@ -116,6 +122,9 @@ void VirtualFS::cmdMkdir(const std::string& name) {
     FolderBST* parent_bst = getOrCreateFolderBST(cwd_node->id);
     parent_bst->insert(name, dir);
     getOrCreateFolderBST(dir->id);
+
+    hierarchy_graph_.addVertex(dir->id);
+    hierarchy_graph_.addEdge(cwd_node->id, dir->id, EdgeKind::CONTAINS, full_path);
 }
 
 void VirtualFS::cmdTouch(const std::string& name, long long size) {
@@ -130,7 +139,7 @@ void VirtualFS::cmdTouch(const std::string& name, long long size) {
 
     Node* cwd_node = findNodeByPath(current_path_);
     if (!cwd_node || cwd_node->type != NodeType::DIR_NODE) {
-        std::cout << "Error: folder  tidak ditemukan\n";
+        std::cout << "Error: folder aktif tidak ditemukan\n";
         return;
     }
 
@@ -147,6 +156,10 @@ void VirtualFS::cmdTouch(const std::string& name, long long size) {
 
     FolderBST* parent_bst = getOrCreateFolderBST(cwd_node->id);
     parent_bst->insert(name, file);
+
+    size_index_.insert(size, file);
+    hierarchy_graph_.addVertex(file->id);
+    hierarchy_graph_.addEdge(cwd_node->id, file->id, EdgeKind::CONTAINS, full_path);
 }
 
 void VirtualFS::cmdCd(const std::string& raw_path) {
@@ -155,7 +168,7 @@ void VirtualFS::cmdCd(const std::string& raw_path) {
 
     Node* node = findNodeByPath(norm);
     if (!node) {
-        std::cout << "Error: path '" << norm << "' tidak ada\n";
+        std::cout << "Error: path '" << norm << "' tidak ditemukan\n";
         return;
     }
     if (node->type != NodeType::DIR_NODE) {
@@ -171,7 +184,7 @@ void VirtualFS::cmdLs(const std::string& raw_path) {
     Node* node = findNodeByPath(norm);
 
     if (!node) {
-        std::cout << "Error: path '" << norm << "' tidak ada\n";
+        std::cout << "Error: path '" << norm << "' tidak ditemukan\n";
         return;
     }
     if (node->type != NodeType::DIR_NODE) {
